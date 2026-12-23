@@ -1,0 +1,23 @@
+{
+  "revision": "7c5ec0c9b9962427ca406f90ba0cd5cbc2d54b5b",
+  "sha256": {
+    "research/forging/results/density.csv": "11455b334626d7bd3b5b0aba60333e22a41629db31e77f557210e515c995fe7a",
+    "research/forging/results/geometry-early.txt": "051941fa18811ab91bcbdbb8dcb5285d871489e179251bce98cc84ef07ef105d",
+    "research/forging/results/geometry.txt": "2d87c69aacc59a0721f04ee1f25e6f1dd0584befcb9a83da901858e0182a4d22",
+    "research/forging/results/h4-transfer.txt": "84659572cd6a096de65f8d601d17df14733e9871fc76dd4f0a01e8c27c9cb98b",
+    "research/forging/results/h4-validation.txt": "2c2bbe88302bfd06e20f864d19ed6b85e66b5acc2450bdd21f952079917d940f",
+    "research/forging/results/interference.txt": "2e425d2f72202b3c82857df57eb7fce4e1fd9a4e44385feba64ed24e340937a6",
+    "research/forging/results/native.txt": "a9c65cfb5e9bf2b69865572cd88254c0ff1bfe5d61e8ef905d37dcf1591e1bbe",
+    "research/forging/results/readout.txt": "6b842ace422a3d082ec59a895b63baa85b456819fda0d65c334aadc8e2ee1441",
+    "research/forging/results/scaling.txt": "0ab66120e8c6f114f49f1c8be1269c51b61a36bd76f98468975df70417537903",
+    "research/forging/results/signs.txt": "7290cd5237fc080310c0fabd6d645bc1a61d67162ede9af825ee97585f9f0fc1",
+    "research/forging/results/spin.csv": "180bb9c59e4018d9d116a4f4fd8b61911754eb576640a983c8e8ae51784a7b88",
+    "research/forging/results/steering.txt": "4595507784744daa7d1a91212d0c6a069d28f5b5104b5b193da4087f8ddc9177",
+    "vqe/task49_gc_hard_group_hw_submission_results.json": "b46352ecc117278fab079c5ebdc8a69d15807e4b5a8e996722af247752187e5a",
+    "vqe/task73_hw_analysis_results.json": "4ce14866dcc284d1aa6e56b1e2fc0de38f99a090b94809ec81c9af95a1a43f42",
+    "vqe/task73_hw_counts.json": "018b843f6507019c7c96f16a102263fbbc4f9eb24cf002967200e9feeae75113",
+    "vqe/task82_hw_chi2_residual_breakdown_results.json": "5259faeb51137e791e66a219f2e804ae62d1c866e529013b60fa28a53cb82664",
+    "vqe/task83_hw_correction_magnitude_refit_results.json": "e09c618b0af29fd8974b310b7dabc5e748f0b10e6a7d0118f26c986f0a0e1fc9",
+    "vqe/task84_frame_fit_convergence_results.json": "560564347c91edd90ac64e10d0f4f2510ee369fb43358cffc7e136029e13ce39"
+  }
+}

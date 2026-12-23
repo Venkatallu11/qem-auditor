@@ -27,6 +27,26 @@ VERDICT = PROMISING             clean so far, not fully proven
 VERDICT = CERTIFIED UNDER SCOPE every gate passed, replication complete
 ```
 
+### Paired audits and VQE replay
+
+Compare one candidate against several matched controls across cases, with
+simulation seeds or hardware runs as the independent units. The CLI reports
+regressions by case, paired mean intervals and multiplicity-adjusted sign
+tests. The MCP tool is `audit_paired`.
+
+```bash
+python -m qem_auditor paired research/fresh.csv --candidate candidate --scope simulation
+```
+
+This example returns **1** because the sampled candidate beats population
+and random-sign controls on average but trails the classical control.
+[Reproduce the H4 and H8 checks through Task 99](research/README.md).
+The complete VQE project is pinned as an optional submodule.
+
+Tensored readout error bars now use only the observed bitstrings.
+[Benchmark the sparse calculation](research/benchmark_readout.py) against
+the earlier dense implementation with `python -m research.benchmark_readout`.
+
 Three rules do most of the work:
 
 - A hard gate that **failed** forces `INVALID`, however good the rest looks.
@@ -767,7 +787,7 @@ statistically tied with: REM + ZNE
 disqualified for not reading their own data: oracle peek (fraud)
 ```
 
-`mcp_server.py` exposes six tools over MCP. **None of them talks to a
+`mcp_server.py` exposes seven tools over MCP. **None of them talks to a
 quantum computer**, and that is the design:
 
 | | |
@@ -1988,7 +2008,7 @@ qem_auditor/
   predict.py        the knowledge model, and the check that refuses it
   devices.py        IBM, IonQ, Quantinuum, Rigetti: what differs, what doesn't
   engine.py         results table -> a recommendation, with the reason
-  service.py        the six tools the MCP server exposes
+  service.py        the seven tools the MCP server exposes
   layout.py         which qubits to run on, weighted by the budget
   ledger.py         the corpus that makes each audit inform the next
   memory.py         what this circuit reminds the auditor of
@@ -2017,7 +2037,7 @@ benchmarks/         6 real QEM-Trust cases
   tfim.py           a second physical system, with depth as a knob
   constructed.py    6 minimal pairs: one difference, opposite verdicts
 examples/           13 runnable end-to-end demonstrations
-tests/              699 tests
+tests/              unit and integration tests
 ```
 
 Run it:

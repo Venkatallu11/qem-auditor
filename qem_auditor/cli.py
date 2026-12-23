@@ -14,6 +14,7 @@ Exit codes are meant to be used in CI, so a claim cannot quietly regress:
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import os
 import sys
@@ -695,11 +696,32 @@ def _cmd_template(args) -> int:
     return EXIT_OK
 
 
+def _cmd_paired(args) -> int:
+    from .paired import audit_paired, read_csv
+    try:
+        result = audit_paired(read_csv(args.file), args.candidate, args.scope, args.margin)
+        print(json.dumps(result, indent=2, allow_nan=False))
+    except (OSError, ValueError, OverflowError, csv.Error) as exc:
+        print(f"Invalid paired panel: {exc}", file=sys.stderr)
+        return EXIT_BAD_RECORD
+    supported = all(c["status"] == "SUPPORTED IN PANEL"
+                    for c in result["comparisons"].values())
+    return EXIT_OK if supported else EXIT_NOT_CERTIFIED
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="qem-auditor",
         description="Audit a quantum error-mitigation claim against its evidence.")
     sub = parser.add_subparsers(dest="command", required=True)
+
+    paired = sub.add_parser("paired", help="compare methods within matched blocks")
+    paired.add_argument("file")
+    paired.add_argument("--candidate", required=True)
+    paired.add_argument("--scope", required=True,
+                        choices=("hardware", "simulation", "resampled"))
+    paired.add_argument("--margin", type=float, default=0.0)
+    paired.set_defaults(func=_cmd_paired)
 
     p_check = sub.add_parser(
         "check", help="audit a circuit directly -- the front door")

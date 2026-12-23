@@ -22,6 +22,7 @@ from __future__ import annotations
 
 from typing import Any, Optional
 
+from .paired import audit_paired
 from .control import distribution_shift, isolate_effect
 from .engine import MethodOutcome, recommend
 from .power import compare as compare_runs
@@ -222,6 +223,7 @@ def budget_from_device(two_qubit_error: float, readout_error: float,
 #: Everything this service exposes. Named here so the MCP binding and the
 #: tests enumerate the same list and cannot drift apart.
 TOOLS = {
+    "audit_paired": audit_paired,
     "check_circuit_computes": check_circuit_computes,
     "check_feasibility": check_feasibility,
     "recommend_mitigation": recommend_mitigation,

@@ -1,6 +1,6 @@
 """MCP server: the auditor as a live service.
 
-Six tools, and deliberately none of them talks to a quantum computer.
+Seven tools, and deliberately none of them talks to a quantum computer.
 Listing backends, submitting jobs, reading queues and estimating vendor
 cost are served by `quantum-verifier`; a second implementation of that
 surface would make two projects that are each worse than one. What is
@@ -32,6 +32,10 @@ import sys
 from qem_auditor.service import TOOLS
 
 DESCRIPTIONS = {
+    "audit_paired":
+        "Compare candidate errors with all controls. Each row has block, case and "
+        "error columns. Declare hardware, simulation or resampled scope. Returns "
+        "paired gains, bootstrap intervals, case sensitivity and Holm sign tests.",
     "check_circuit_computes":
         "Exhaustively and exactly check whether a circuit marks the states its "
         "author says it does. Runs before any simulation, because an ideal and "

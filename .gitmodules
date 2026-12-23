@@ -1,0 +1,4 @@
+[submodule "quantum-chemistry-vqe"]
+	path = research/quantum-chemistry-vqe
+	url = https://github.com/Venkatallu11/quantum-chemistry-vqe.git
+	branch = research/forging-85-92

@@ -29,6 +29,7 @@ to "submit counts at fold 3 and 5 and we can".
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -470,16 +471,6 @@ def extrapolate_to_zero(scales, values, order: int = 1) -> float:
     return rhs[0] / matrix[0][0]
 
 
-def _weight_vector(n_qubits: int, terms) -> dict:
-    """The observable's per-shot value on every bitstring of this width."""
-    weights = {}
-    for index in range(2 ** n_qubits):
-        bits = format(index, f"0{n_qubits}b")
-        weights[bits] = sum(coefficient * _parity_of(bits, qubits)
-                            for coefficient, qubits in terms)
-    return weights
-
-
 def corrected_moments(counts: dict, terms, model: list) -> tuple:
     """Mean and per-shot variance of the READOUT-CORRECTED contribution.
 
@@ -496,31 +487,46 @@ def corrected_moments(counts: dict, terms, model: list) -> tuple:
     reported a tighter bar after mitigation would be the exact failure
     this package exists to catch, produced by the package itself.
     """
-    n_qubits = len(model)
-    weights = _weight_vector(n_qubits, terms)
-    for qubit in range(n_qubits):
-        inverse = _invert_2x2(model[qubit])
-        updated = {}
-        for bits, value in weights.items():
-            partner = bits[:qubit] + ("1" if bits[qubit] == "0" else "0") + bits[qubit + 1:]
-            zero_bits = bits if bits[qubit] == "0" else partner
-            one_bits = partner if bits[qubit] == "0" else bits
-            w0, w1 = weights[zero_bits], weights[one_bits]
-            # transpose of the inverse: column index varies over the source
-            updated[bits] = (inverse[0][0] * w0 + inverse[1][0] * w1
-                             if bits[qubit] == "0" else
-                             inverse[0][1] * w0 + inverse[1][1] * w1)
-        weights = updated
+    # A parity is a tensor product of [1,-1] on its support and
+    # [1,1] elsewhere. Inverse-transpose leaves [1,1] fixed for each
+    # column-stochastic channel. Evaluate only observed strings.
+    _shots(counts)
+    factors = []
+    for matrix in model:
+        (a, b), (c, d) = matrix
+        if (not all(0 <= x <= 1 for x in (a, b, c, d))
+                or abs(a + c - 1) > 1e-12 or abs(b + d - 1) > 1e-12):
+            raise EstimationError("expected a column-stochastic readout model")
+        top, bottom = _invert_2x2(matrix)
+        factors.append((top[0] - bottom[0], top[1] - bottom[1]))
 
-    total = _shots(counts)
-    mean = 0.0
-    mean_square = 0.0
+    compiled = []
+    for coefficient, qubits in terms:
+        support = set()
+        for q in qubits:
+            if not 0 <= q < len(model):
+                raise EstimationError("term outside readout model")
+            support.symmetric_difference_update((q,))
+        compiled.append((coefficient, [(q, factors[q]) for q in sorted(support)]))
+
+    # Weighted Welford update avoids cancellation of two large moments.
+    mass = mean = m2 = 0.0
     for bits, n in counts.items():
-        value = weights[bits]
-        weight = n / total
-        mean += weight * value
-        mean_square += weight * value * value
-    return mean, max(0.0, mean_square - mean * mean)
+        if len(bits) != len(model) or set(bits) - {"0", "1"}:
+            raise EstimationError("invalid bitstring for readout model")
+        if not math.isfinite(n) or n < 0:
+            raise EstimationError("expected finite nonnegative shot counts")
+        if not n:
+            continue
+        value = math.fsum(c * math.prod(pair[bits[q] == "1"] for q, pair in support)
+                          for c, support in compiled)
+        delta = value - mean
+        mass += n
+        mean += delta * (n / mass)
+        m2 += n * delta * (value - mean)
+        if not math.isfinite(mean) or not math.isfinite(m2):
+            raise EstimationError("unstable readout inversion")
+    return mean, max(0.0, m2 / mass)
 
 
 def corrected_shot_noise(measurements: dict, observable, model: list) -> ShotNoise:
