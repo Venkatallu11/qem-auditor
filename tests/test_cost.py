@@ -280,42 +280,25 @@ class FullScaleBillTest(unittest.TestCase):
         self.run = json.loads(fixture.read_text())["full_run"]
         self.rates = RATE_CARDS["ionq_forte"]
 
-    def test_it_lands_within_a_fifth_of_a_percent(self):
-        quoted = self.run["cost_estimate_usd"]
-        ours = self.rates.quote(
-            circuits=self.run["circuits_submitted"],
-            one_qubit_gates=self.run["total_one_qubit_gates"]
-            // self.run["circuits_submitted"],
-            two_qubit_gates=self.run["total_two_qubit_gates"]
-            // self.run["circuits_submitted"],
-            shots=self.run["shots_per_circuit"])
-        self.assertAlmostEqual(quoted, 3882.21, places=2)
-        self.assertLess(abs(ours - quoted) / quoted, 0.01)
+    def total(self, card):
+        return (self.run["total_one_qubit_gates"] * card.one_qubit_usd
+                + self.run["total_two_qubit_gates"] * card.two_qubit_usd
+                ) * self.run["shots_per_circuit"]
 
-    def test_the_exact_per_circuit_sum_is_point_one_eight_percent_low(self):
-        """Summed circuit by circuit rather than from an average, which
-        is how the $3,875.29 figure in the module docstring is got."""
-        total = (self.run["total_one_qubit_gates"] * self.rates.one_qubit_usd
-                 + self.run["total_two_qubit_gates"] * self.rates.two_qubit_usd
-                 ) * self.run["shots_per_circuit"]
-        self.assertAlmostEqual(total, 3875.29, places=2)
-        shortfall = (self.run["cost_estimate_usd"] - total)
-        self.assertAlmostEqual(shortfall, 6.92, places=2)
-        self.assertAlmostEqual(
-            shortfall / self.run["cost_estimate_usd"], 0.0018, places=4)
+    def test_the_card_predicts_the_bill_to_the_cent(self):
+        self.assertAlmostEqual(self.total(self.rates),
+                               self.run["cost_billed_usd"], places=2)
 
-    def test_the_newer_rates_do_not_explain_the_residual(self):
-        """Which is how we know the 0.18% is not rate drift. Applying the
-        rates measured two months later makes it marginally worse."""
-        newer = RATE_CARDS["ionq_forte_2026_10"]
-        with_newer = (self.run["total_one_qubit_gates"] * newer.one_qubit_usd
-                      + self.run["total_two_qubit_gates"] * newer.two_qubit_usd
-                      ) * self.run["shots_per_circuit"]
-        with_older = (self.run["total_one_qubit_gates"] * self.rates.one_qubit_usd
-                      + self.run["total_two_qubit_gates"] * self.rates.two_qubit_usd
-                      ) * self.run["shots_per_circuit"]
-        quoted = self.run["cost_estimate_usd"]
-        self.assertGreater(abs(with_newer - quoted), abs(with_older - quoted))
+    def test_the_vendors_own_estimate_was_the_one_that_was_wrong(self):
+        """The $6.92 gap was recorded as this formula's shortfall until
+        the bill arrived. An estimate is not a bill."""
+        self.assertAlmostEqual(self.run["cost_estimate_usd"]
+                               - self.run["cost_billed_usd"], 6.92, places=2)
+
+    def test_the_newer_card_is_not_the_more_accurate_one(self):
+        newer = self.total(RATE_CARDS["ionq_forte_2026_10"])
+        self.assertAlmostEqual(self.run["cost_billed_usd"] - newer, 0.11,
+                               places=2)
 
     def test_the_rates_moved_between_measurements(self):
         """A pinned rate card is a transcription. This one drifted."""

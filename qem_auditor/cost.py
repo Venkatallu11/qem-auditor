@@ -24,18 +24,17 @@ CHECKED AGAINST A BILL 150 TIMES LARGER
 The card was built from two $25.79 jobs, which is a thin base for a
 formula. It has since been checked against the first full-scale run:
 81 circuits at 1,100 shots each, 12,582 one-qubit and 1,302 two-qubit
-gates in total, quoted by IonQ at **$3,882.21**. This formula gives
-**$3,875.29** -- 0.18% low, on a bill 150x bigger than the ones it came
-from.
+gates in total. This formula gives **$3,875.29**. The bill was
+**$3,875.29**.
 
-The $6.92 residual is NOT explained here, and is deliberately not
-explained away. Two hypotheses were checked and both failed: the rates
-had drifted slightly by then (1q +0.52%, 2q -0.74%), and applying the
-newer rates makes the agreement marginally WORSE, not better ($3,875.18).
-Whatever the remaining 0.18% is -- measurement gates, a rounding rule
-inside the estimator, a per-circuit term too small to see at one
-circuit -- it has not been identified, and a formula that is 0.18% low
-at this scale should be quoted as such rather than as exact.
+IonQ's own estimate endpoint had quoted $3,882.21 beforehand, and until
+the bill arrived this docstring recorded the $6.92 gap as an unexplained
+shortfall in the formula. It was the endpoint that was high. An estimate
+is not a bill, including the vendor's.
+
+What this bill does not test is the minimum: the lightest of the 81
+circuits costs $29.89 by itself, so a per-job and a per-circuit floor
+predict the same total. The per-job reading rests on the 125x quote.
 
 TWO REGIMES, AND THE ONE THAT MISLEADS
 --------------------------------------
@@ -130,15 +129,15 @@ RATE_CARDS = {
                "125-circuit job at precisely 125.0x the one-circuit "
                "price, which is what shows the minimum is per job. Two "
                "real submissions at 100 and 500 shots both billed "
-               "$25.79, both under the floor. Checked again against an "
-               "81-circuit, 1,100-shot run quoted at $3,882.21: this "
-               "card gives $3,875.29, 0.18% low, residual unexplained"),
+               "$25.79, both under the floor. An 81-circuit, 1,100-shot "
+               "run was then billed $3,875.29, which is what this card "
+               "gives; the estimate endpoint had said $3,882.21"),
     # The same rates re-measured two months later, from the same
     # endpoint. Kept as a separate card rather than used to overwrite
     # the first, because the drift is the point: a hardcoded rate card
     # is a transcription, and this one moved 0.5-0.7% in two months.
-    # Neither card explains the 0.18% residual above, which is how we
-    # know the residual is not drift.
+    # On the one large bill available the older card is exact and this
+    # one is $0.11 low, so newer is not automatically better.
     "ionq_forte_2026_10": RateCard(
         job_minimum_usd=25.7899,
         one_qubit_usd=0.00016484848484848546,

@@ -22,9 +22,17 @@ circuits on IonQ Forte Enterprise, 1,100 shots each, 732 residuals --
 chi-squared per degree of freedom came out at **5.93**. The quoted bars
 were shot noise. The real scatter was 2.4 times larger, which means
 there is an error source roughly 2.2 times the shot noise that the
-model did not contain. The same analysis on a simulator rehearsal of
-the same 84 circuits gave 2.68, so a little over half the excess was
-already visible in simulation and the rest only appeared on hardware.
+model did not contain.
+
+RESIDUALS THAT SHARE SHOTS ARE NOT INDEPENDENT
+----------------------------------------------
+Those 732 residuals come from 84 circuits: each circuit's shots yield 6
+to 10 of them. This module first treated them as 732 separate facts and
+reported chi-squared as 46 sigma from 1. Resampling whole circuits
+instead gives a 95% interval of roughly [4.7, 7.4], about 7 standard
+errors from 1. The verdict stands and the 46 was fiction. Pass
+`clusters` whenever several residuals come from the same shots; without
+it, the significance quoted here assumes there are none.
 
 TWO FAILURES THAT LOOK THE SAME IN ONE NUMBER
 ---------------------------------------------
@@ -38,7 +46,7 @@ and they want different fixes:
                  stays, so chi-squared gets WORSE.
 
 On that real run one measurement group had mean(z) = -1.54 against an
-rms of 2.68, so about a third of its excess was bias rather than noise
+rms of 2.68, so about a third of its mean square was bias, not noise
 -- a fact invisible in the single headline number, and the difference
 between "collect more data" and "the correction is wrong".
 
@@ -55,6 +63,7 @@ claim that nothing was fitted.
 from __future__ import annotations
 
 import math
+import random
 from dataclasses import dataclass
 from typing import Optional, Sequence
 
@@ -72,13 +81,19 @@ EXPECTED_COVERAGE = (0.682689, 0.954500, 0.997300)
 #: afford to be wrong that often: 2,000 genuinely Gaussian residuals
 #: came out at chi2/dof 0.929, which a 2-sigma rule called dishonest.
 #: Three sigma costs almost nothing against the cases that matter --
-#: the real hardware run in this module's docstring sits at 46 sigma.
+#: the real hardware run in this module's docstring is about 7 standard
+#: errors out even after its shared shots are accounted for.
 HONEST_SIGMA = 3.0
 
 #: Below this many degrees of freedom the Wilson-Hilferty approximation
 #: to the chi-squared tail is not trustworthy, and `significance_sigma`
 #: says so rather than quoting a number it cannot support.
 _WILSON_HILFERTY_MIN_DOF = 20
+
+#: Resampling a handful of clusters understates their spread, so fewer
+#: than this is refused rather than turned into a confident interval.
+_MIN_CLUSTERS = 10
+_BOOTSTRAP_DRAWS = 4000
 
 
 class CalibrationError(ValueError):
@@ -96,6 +111,12 @@ class ErrorBarAudit:
     #: Population variance of z, about z's own mean.
     variance_z: float
     coverage: tuple
+    #: How many independent units the residuals came from. None means
+    #: nobody said, and every significance below assumes n of them.
+    clusters: Optional[int] = None
+    #: Cluster-bootstrap standard error and 95% interval of chi2/dof.
+    chi2_standard_error: Optional[float] = None
+    chi2_interval: Optional[tuple] = None
 
     def __post_init__(self) -> None:
         if self.dof <= 0:
@@ -156,7 +177,16 @@ class ErrorBarAudit:
         than a number that cannot be supported. Reported in sigmas
         because at the scale real runs reach, a p-value underflows to
         zero and stops carrying information.
+
+        That transform assumes independent residuals. When `clusters`
+        were supplied this is the distance in cluster-bootstrap standard
+        errors instead.
         """
+        if self.chi2_standard_error is not None:
+            distance = self.chi2_per_dof - 1.0
+            if self.chi2_standard_error > 0:
+                return distance / self.chi2_standard_error
+            return math.copysign(math.inf, distance) if distance else 0.0
         if self.dof < _WILSON_HILFERTY_MIN_DOF:
             return None
         scale = 2.0 / (9.0 * self.dof)
@@ -168,8 +198,7 @@ class ErrorBarAudit:
         """Probability of chi-squared this large if the bars were honest.
 
         None where `significance_sigma` is None. Underflows to 0.0 for
-        a badly mis-stated uncertainty, which is not a bug: it is what
-        a 46-sigma departure means.
+        a badly mis-stated uncertainty.
         """
         z = self.significance_sigma
         return None if z is None else 1.0 - normal_cdf(z)
@@ -208,7 +237,16 @@ class ErrorBarAudit:
         ]
         z = self.significance_sigma
         if z is not None:
-            lines.append(f"  that is {abs(z):.1f} sigma from 1.0")
+            if self.clusters is None:
+                lines.append(f"  that is {abs(z):.1f} sigma from 1.0 IF every "
+                             "residual is independent; pass clusters if any "
+                             "share shots")
+            else:
+                low, high = self.chi2_interval
+                lines.append(
+                    f"  resampling {self.clusters} independent clusters: 95% "
+                    f"interval [{low:.2f}, {high:.2f}], {abs(z):.1f} standard "
+                    "errors from 1.0")
 
         if self.bars_are_honest:
             lines.append("  the quoted uncertainties cover the deviations: "
@@ -221,7 +259,7 @@ class ErrorBarAudit:
                 f"  the missing error is about {self.unmodelled_in_sigmas:.2f}x "
                 "the quoted sigma, added in quadrature")
             lines.append(
-                f"  {self.bias_share:.0%} of it is systematic (mean z = "
+                f"  {self.bias_share:.0%} of the mean square is a common shift (mean z = "
                 f"{self.mean_z:+.3f}), the rest is scatter")
             if self.bias_share > 0.25:
                 lines.append("  -> a systematic shift that size does not go "
@@ -244,14 +282,57 @@ class ErrorBarAudit:
         return "\n".join(lines)
 
 
+def _members(values: Sequence[float], clusters: Sequence) -> list:
+    """(sum of z squared, count) for each cluster, in first-seen order."""
+    if len(clusters) != len(values):
+        raise CalibrationError(
+            f"{len(clusters)} cluster labels for {len(values)} residuals")
+    totals: dict = {}
+    for value, label in zip(values, clusters):
+        square, count = totals.get(label, (0.0, 0))
+        totals[label] = (square + value * value, count + 1)
+    if len(totals) < _MIN_CLUSTERS:
+        raise CalibrationError(
+            f"{len(totals)} clusters is too few to resample: with under "
+            f"{_MIN_CLUSTERS} independent units the spread between them is "
+            "not known well enough to put an interval on")
+    return list(totals.values())
+
+
+def _resample(members: list, fitted_parameters: int, rng) -> list:
+    """chi2/dof over whole clusters drawn with replacement."""
+    draws = []
+    for _ in range(_BOOTSTRAP_DRAWS):
+        picked = rng.choices(members, k=len(members))
+        dof = sum(count for _, count in picked) - fitted_parameters
+        if dof <= 0:
+            raise CalibrationError("too few residuals per cluster to resample "
+                                   "a fit with this many parameters")
+        draws.append(sum(square for square, _ in picked) / dof)
+    return draws
+
+
+def _interval(draws: list) -> tuple:
+    ordered = sorted(draws)
+    return (ordered[int(0.025 * len(ordered))],
+            ordered[int(0.975 * len(ordered)) - 1])
+
+
 def audit_residuals(residuals: Sequence[float],
-                    fitted_parameters: int = 0) -> ErrorBarAudit:
+                    fitted_parameters: int = 0,
+                    clusters: Optional[Sequence] = None) -> ErrorBarAudit:
     """Audit standardised residuals -- deviations already divided by sigma.
 
     `fitted_parameters` is how many free parameters were fitted to this
     data. It is not optional in spirit: leaving it at 0 asserts that
     nothing was fitted, and a fitted correction with that left at 0
     reports a chi-squared per dof smaller than the truth.
+
+    `clusters` gives one label per residual naming the independent unit
+    it came from, usually the circuit. Terms read off the same shots
+    move together, and counting them separately overstates how sure
+    anyone can be. The parameters are held fixed while resampling, so
+    the interval does not include uncertainty in the fit itself.
     """
     values = [float(z) for z in residuals]
     if not values:
@@ -265,14 +346,25 @@ def audit_residuals(residuals: Sequence[float],
     variance_z = sum((z - mean_z) ** 2 for z in values) / n
     coverage = tuple(
         sum(1 for z in values if abs(z) <= k) / n for k in (1, 2, 3))
+    extra = {}
+    if clusters is not None:
+        members = _members(values, clusters)
+        draws = _resample(members, fitted_parameters, random.Random(99))
+        center = sum(draws) / len(draws)
+        extra = dict(
+            clusters=len(members),
+            chi2_standard_error=math.sqrt(
+                sum((d - center) ** 2 for d in draws) / (len(draws) - 1)),
+            chi2_interval=_interval(draws))
     return ErrorBarAudit(n=n, fitted_parameters=fitted_parameters, chi2=chi2,
                          mean_z=mean_z, variance_z=variance_z,
-                         coverage=coverage)
+                         coverage=coverage, **extra)
 
 
 def audit_against_truth(measured: Sequence[float], sigma: Sequence[float],
                         exact: Sequence[float],
-                        fitted_parameters: int = 0) -> ErrorBarAudit:
+                        fitted_parameters: int = 0,
+                        clusters: Optional[Sequence] = None) -> ErrorBarAudit:
     """Audit measurements against known answers and their quoted bars.
 
     The three sequences are matched element by element. A sigma of zero
@@ -294,7 +386,7 @@ def audit_against_truth(measured: Sequence[float], sigma: Sequence[float],
                 f"measurement {i} is quoted with sigma={error}: a value with "
                 "no uncertainty cannot be tested against its error bar")
         residuals.append((float(value) - float(truth)) / float(error))
-    return audit_residuals(residuals, fitted_parameters)
+    return audit_residuals(residuals, fitted_parameters, clusters)
 
 
 @dataclass(frozen=True)
@@ -334,7 +426,7 @@ class CalibrationComparison:
             share = 1.0 / ratio if ratio > 0 else 0.0
             lines.append(
                 f"  the model accounts for {share:.0%} of the excess; the "
-                f"remaining {1 - share:.0%} appeared only on hardware")
+                f"remaining {1 - share:.0%} is not in the model")
         lines.append("  Excess is measured from 1.0, not from the model's own "
                      "chi2: a model that reproduced the excess exactly would "
                      "otherwise score as half right.")
@@ -350,6 +442,11 @@ def compare_to_model(hardware: ErrorBarAudit, model: ErrorBarAudit,
     "did it predict the answer" but "did it predict how wrong the
     answer would be". A model that gets the central value right and the
     scatter wrong will mislead every experiment designed against it.
+
+    The model has to be a model OF that machine. The first use of this
+    set a Forte Enterprise run against IonQ's `forte-1` noise model, so
+    model error and device difference were mixed and the share it
+    reported could not be read as either.
     """
     return CalibrationComparison(hardware=hardware, model=model,
                                  label_hardware=label_hardware,
@@ -374,6 +471,20 @@ class GroupedCalibration:
 
     overall: ErrorBarAudit
     groups: dict
+    #: 95% interval for the worst group's chi2/dof minus the runner-up's.
+    #: None unless clusters were supplied and there is a runner-up.
+    lead_interval: Optional[tuple] = None
+
+    @property
+    def worst_is_resolved(self) -> Optional[bool]:
+        """Is the worst group really worse than the next one?
+
+        A maximum over groups always exists, so naming it proves
+        nothing. None means the inputs could not say.
+        """
+        if self.lead_interval is None:
+            return None
+        return self.lead_interval[0] > 0
 
     @property
     def worst(self) -> Optional[str]:
@@ -420,11 +531,19 @@ class GroupedCalibration:
                 f"the total chi-squared on {self.share_of_points(worst):.0%} "
                 "of the points. The headline number is partly a fact about "
                 "that subset, not about the run as a whole.")
+        if self.worst_is_resolved is False:
+            low, high = self.lead_interval
+            lines.append("")
+            lines.append(
+                f"  {str(worst)!r} has the largest chi2/dof, but its lead over "
+                f"the next group is [{low:+.2f}, {high:+.2f}]: this data does "
+                "not establish which group is worst.")
         return "\n".join(lines)
 
 
 def audit_groups(residuals_by_group: dict, fitted_parameters: int = 0,
-                 parameters_by_group: Optional[dict] = None
+                 parameters_by_group: Optional[dict] = None,
+                 clusters_by_group: Optional[dict] = None
                  ) -> GroupedCalibration:
     """Audit standardised residuals split into named groups.
 
@@ -433,12 +552,34 @@ def audit_groups(residuals_by_group: dict, fitted_parameters: int = 0,
     whole run does not divide cleanly between subsets -- so they default
     to zero and `parameters_by_group` is there for the case where a
     caller genuinely fitted each group separately.
+
+    `clusters_by_group` holds one label per residual, as for
+    `audit_residuals`. Labels are taken to be local to their group:
+    groups are assumed not to share shots with one another.
     """
     if not residuals_by_group:
         raise CalibrationError("no groups were supplied")
     per_group = dict(parameters_by_group or {})
-    groups = {key: audit_residuals(values, per_group.get(key, 0))
+    labels = clusters_by_group
+    if labels is not None and set(labels) != set(residuals_by_group):
+        raise CalibrationError("clusters_by_group must name the same groups")
+    groups = {key: audit_residuals(values, per_group.get(key, 0),
+                                   labels[key] if labels else None)
               for key, values in residuals_by_group.items()}
     pooled = [z for values in residuals_by_group.values() for z in values]
+    pooled_labels = lead = None
+    if labels:
+        pooled_labels = [(key, label) for key in residuals_by_group
+                         for label in labels[key]]
+        ranked = sorted(groups, key=lambda k: groups[k].chi2_per_dof,
+                        reverse=True)[:2]
+        if len(ranked) == 2:
+            rng = random.Random(99)
+            first, second = (
+                _resample(_members([float(z) for z in residuals_by_group[key]],
+                                   labels[key]), per_group.get(key, 0), rng)
+                for key in ranked)
+            lead = _interval([a - b for a, b in zip(first, second)])
     return GroupedCalibration(
-        overall=audit_residuals(pooled, fitted_parameters), groups=groups)
+        overall=audit_residuals(pooled, fitted_parameters, pooled_labels),
+        groups=groups, lead_interval=lead)

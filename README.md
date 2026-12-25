@@ -41,7 +41,8 @@ python -m qem_auditor paired research/fresh.csv --candidate candidate --scope si
 This example returns **1** because the sampled candidate beats population
 and random-sign controls on average but trails the classical control.
 [Reproduce the H4 and H8 checks through Task 99](research/README.md).
-The complete VQE project is pinned as an optional submodule.
+The complete VQE project is pinned as an optional submodule. Installing
+or cloning this repository does not fetch it.
 
 Tensored readout error bars now use only the observed bitstrings.
 [Benchmark the sparse calculation](research/benchmark_readout.py) against
@@ -922,13 +923,22 @@ is **5.93**.
 
 ```
   732 residuals, 15 fitted parameter(s), 717 degrees of freedom
-  chi2/dof = 5.929        that is 46.0 sigma from 1.0
+  chi2/dof = 5.929
+  resampling 84 independent clusters: 95% interval [4.67, 7.38], 7.1 standard errors from 1.0
   the quoted bars are 2.43x TOO TIGHT
   the missing error is about 2.22x the quoted sigma, added in quadrature
   coverage: 37.0% within 1 sigma (expect 68.3%), 81.3% within 3 (expect 99.7%)
 ```
 
-Three things that module gets right because getting them wrong is easy:
+Four things that are easy to get wrong here, the first of which this
+module did get wrong:
+
+**Residuals that share shots are not independent.** The 732 residuals
+come from 84 circuits, 6 to 10 read off the same shots. Counting them as
+732 separate facts gave "46 sigma from 1". Resampling whole circuits
+gives about 7. The bars are still too tight; the certainty was not real.
+Pass `clusters` when residuals share shots. Without it the report says
+which assumption it is making.
 
 **Degrees of freedom are not the sample size.** 732 residuals carried 15
 fitted parameters. Dividing by n gives 5.81; dividing by n − p gives
@@ -937,7 +947,7 @@ direction, so `fitted_parameters` is an argument and not an assumption.
 
 **Excess scatter and systematic bias are different failures.** One
 measurement group had mean z = −1.54 against an rms of 2.68 — a third of
-its excess was a *shift*, not noise. More shots fixes a shift never, and
+its mean square was a *shift*, not noise. More shots fixes a shift never, and
 makes scatter look worse, not better. The module separates them.
 
 **One chi-squared over a mixed set says less than it looks like.** An
@@ -945,8 +955,9 @@ makes scatter look worse, not better. The module separates them.
 than the hardware — because three real hardware circuits had been reused
 inside it. Three points out of 84, from a different distribution, moved
 the headline past the hardware it was the baseline for. So
-`audit_groups` reports the parts next to the whole and names the one
-that dominates.
+`audit_groups` reports the parts next to the whole. Some group always has
+the largest number, so with clusters it also says whether the lead is
+real. On this run it is not: group 2 leads by [−2.9, +7.0].
 
 The threshold for "dishonest" is **3 sigma, not 2**, and that was
 measured rather than chosen: chi-squared per dof concentrates as
@@ -961,46 +972,38 @@ dishonest. A module that accuses error bars cannot be wrong that often.
 python examples/audit_the_real_run.py     # no qiskit needed
 ```
 
-IonQ Forte Enterprise, job `01a138e7`, 84 circuits, $3,882.21. The claim:
-a shared-frame correction takes the H4 energy error from 23.84 kcal/mol
-to **0.864** — inside chemical accuracy, a 27.6× improvement on real
-hardware.
+IonQ Forte Enterprise, job `01a138e7`, 84 circuits, billed $3,875.29. The
+claim: a shared-frame correction takes the H4 energy error from 23.84
+kcal/mol to **0.864**, inside chemical accuracy.
 
-The auditor's answer is that the improvement is real and the chemical
-accuracy is not established:
+**That correction was given the answer.** The shared frame is built from
+the exact Schmidt states and its fit starts at the exact frame. With no
+noise correction at all, the frame fit alone reads 1.017. The source
+project disclosed this before the run; an earlier version of this section
+called the 0.864 a 27.6× improvement and left it out.
 
 | | |
 |---|---|
-| point estimate | 0.864 kcal/mol — **inside** the 1.0 bar |
-| bootstrap (20 resamples) | 1.055 ± 0.419 — **mean is outside it** |
-| 90% of draws | [0.415, 1.866] — **straddles** the bar |
-| error bars | 2.43× too tight on top of that |
+| frame-free estimator | **3.46** kcal/mol — 6.9× better than raw, 3.5× outside the bar |
+| shared frame | 0.864, using the exact state |
+| shared-frame bootstrap (20 resamples) | 1.055 ± 0.419, 90% of draws in [0.415, 1.866] |
+| independent repeats | none |
 
-*Chemical accuracy is consistent with this data; it is not established by
-it.* Both numbers are from the same run and they disagree about whether
-it passed — which is exactly what the eight-verdict lattice exists to
-say, instead of quoting the most flattering of three.
+Chemical accuracy is not supported. Nor is this a blind calculation: even
+the frame-free circuits prepare the known state. The run measures how
+well a known state survives real noise, which is worth knowing and is a
+smaller claim.
 
-And then the question anyone would ask next — *would more shots settle
-it?* The calibration audit already answered it:
+**What the rehearsal cannot say.** The simulator rehearsal scored
+chi²/dof 2.68 against the hardware's 5.93, but it used IonQ's `forte-1`
+model and the job ran on Forte Enterprise. Different noise and a
+different machine, so the gap cannot be split between them. The job also
+ran in three windows over 46 hours, with any calibration drift mixed in.
 
-```
-     shots/circuit         cost    total bar   vs now
-             1,100  $  3,875.29        2.435   1.000x
-             4,400  $ 15,501.16        2.276   0.935x
-            17,600  $ 62,004.62        2.234   0.918x
-```
-
-**Sixteen times the shots — $62,005 — buys a bar 8.2% narrower.** Shot
-noise falls as 1/√N; the unmodelled term doesn't fall at all, and it is
-2.2× larger. The money cannot buy this claim. Finding the missing error
-can, and the systematic shift in group 0 is where to look.
-
-This section is also where the cost model got its real test. It was
-built from two $25.79 jobs; against this $3,882.21 quote it gives
-**$3,875.29**, 0.18% low. The $6.92 residual is *not* explained — and
-notably it isn't rate drift, because the rates re-measured two months
-later make the agreement slightly worse.
+**The cost model passed its real test.** Built from two $25.79 jobs, the
+rate card gives $3,875.29 for this run. IonQ billed $3,875.29. Their
+estimate endpoint had said $3,882.21, and until the bill arrived this
+README recorded that $6.92 as our error.
 
 ### A real trapped-ion job, and three things nobody checks
 
@@ -2036,7 +2039,8 @@ benchmarks/         6 real QEM-Trust cases
   methods.py        9 mitigation methods to be audited, 2 of them frauds
   tfim.py           a second physical system, with depth as a knob
   constructed.py    6 minimal pairs: one difference, opposite verdicts
-examples/           13 runnable end-to-end demonstrations
+research/           pinned VQE evidence, replayed and checked
+examples/           runnable end-to-end demonstrations
 tests/              unit and integration tests
 ```
 

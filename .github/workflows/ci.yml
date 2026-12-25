@@ -147,3 +147,19 @@ jobs:
           set -e
           echo "check=$chk"
           test "$chk" -eq 1   # measured what it could; cannot certify from artifacts
+
+  evidence:
+    # Replays the pinned VQE records. Separate because it needs the
+    # submodule, which nothing else fetches: if the pinned commit ever
+    # stops being reachable, this job says so and the others still pass.
+    name: evidence (pinned VQE records)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install -e .
+      - run: git submodule update --init --checkout -- research/quantum-chemistry-vqe
+      - run: python -m research.vqe
+      - run: python -m research.benchmark_readout

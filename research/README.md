@@ -9,10 +9,14 @@ installed auditor. Ordinary paired audits require only Python 3.10+.
 ## Run from the QEM Auditor repository root
 
 ```bash
-git submodule update --init -- research/quantum-chemistry-vqe
+git submodule update --init --checkout -- research/quantum-chemistry-vqe
 python -m research.vqe
 python -m unittest tests.test_paired
 ```
+
+`--checkout` is required: the submodule is marked `update = none` so that
+`pip install git+https://…` and recursive clones do not download it, and
+do not break if its branch ever disappears.
 
 The checker verifies 18 source file digests, including all twelve archived
 forging result files. It reads the pinned hardware records as data. It does
@@ -97,6 +101,9 @@ establish independence, common cases, comparable budgets and accurate labels.
   p < 0.05, more wins than losses and the mean interval above the margin.
   This tests consistency of direction alongside an exploratory mean interval.
   It cannot correct for prior method selection or dependent blocks.
+* `enough_blocks_to_support` is false when no outcome could have reached
+  p < 0.05. One control needs 6 blocks, two need 7. INCONCLUSIVE then
+  describes the experiment's size, not the candidate.
 * Exit 0 means supported against every supplied comparator in this panel,
   1 means otherwise, 2 means invalid input. Resamples cannot earn support.
   No status here changes the auditor's existing certification gates.

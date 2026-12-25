@@ -75,6 +75,21 @@ class Panel(unittest.TestCase):
         self.assertEqual(out["comparisons"]["second"]["p_sign_holm"], .0625)
         self.assertEqual(out["comparisons"]["second"]["status"], "INCONCLUSIVE")
 
+    def test_too_few_blocks_is_not_a_verdict_on_the_candidate(self):
+        """Five of five wins is p = .0625: nothing could have passed."""
+        five = [r for r in self.rows if r["block"] < 5]
+        out = audit_paired(five, "test", "hardware")
+        self.assertFalse(out["enough_blocks_to_support"])
+        self.assertEqual(out["smallest_attainable_p"], .0625)
+        self.assertEqual(out["comparisons"]["baseline"]["p_sign_holm"], .0625)
+        six = [r for r in self.rows if r["block"] < 6]
+        out = audit_paired(six, "test", "hardware")
+        self.assertTrue(out["enough_blocks_to_support"])
+        self.assertEqual(out["comparisons"]["baseline"]["status"], "SUPPORTED IN PANEL")
+        # A second control needs a seventh block.
+        out = audit_paired([dict(r, second=2) for r in six], "test", "hardware")
+        self.assertFalse(out["enough_blocks_to_support"])
+
     def test_incomplete_duplicate_bad_values(self):
         for rows in [[], self.rows[:-1], self.rows + self.rows[:1],
                      *[[dict(self.rows[0], test=v)] + self.rows[1:]

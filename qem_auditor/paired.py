@@ -96,8 +96,14 @@ def audit_paired(rows: list[dict], candidate: str, scope: str,
             entry["status"] = "BELOW MARGIN"
         else:
             entry["status"] = "INCONCLUSIVE"
+    # Every block a win still gives p = 2^(1-n), and Holm multiplies the
+    # smallest by the number of controls. Above .05 no data could have
+    # earned support, so INCONCLUSIVE says nothing about the candidate.
+    smallest = min(1.0, len(comparisons) * 2.0 ** (1 - len(blocks)))
     return {"scope": scope, "candidate": candidate, "margin": margin,
             "blocks": len(blocks), "cases": len(cases),
+            "smallest_attainable_p": smallest,
+            "enough_blocks_to_support": smallest < .05,
             "mean_error": {m: statistics.fmean(r[m] for r in grid.values()) for m in methods},
             "comparisons": comparisons,
             "limits": "Conditional on these cases and declared pairing. Holm applies to "

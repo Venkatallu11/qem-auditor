@@ -198,7 +198,7 @@ class ModelComparisonTest(unittest.TestCase):
         comparison = compare_to_model(self.hardware, self.model)
         self.assertAlmostEqual(comparison.excess_ratio, 4.9286 / 1.68,
                                places=2)
-        self.assertIn("appeared only on hardware", comparison.describe())
+        self.assertIn("is not in the model", comparison.describe())
 
     def test_a_model_predicting_no_excess_accounts_for_none_of_it(self):
         comparison = compare_to_model(self.hardware, audit_residuals([1.0, -1.0] * 50))
@@ -242,10 +242,6 @@ class RefusalTest(unittest.TestCase):
         self.assertIsInstance(audit.bars_are_honest, bool)
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ThresholdTest(unittest.TestCase):
     """The threshold is 3 sigma because 2 was measurably too aggressive."""
 
@@ -264,7 +260,7 @@ class ThresholdTest(unittest.TestCase):
         audit = audit_residuals([r["z"] for r in run["residuals"]],
                                 fitted_parameters=run["fitted_parameters"])
         self.assertFalse(audit.is_honest_at(3.0))
-        self.assertFalse(audit.is_honest_at(10.0))  # it is at 46 sigma
+        self.assertFalse(audit.is_honest_at(10.0))
 
     def test_the_small_dof_band_comes_from_the_spread_not_a_constant(self):
         """At 5 degrees of freedom chi2/dof has a spread of 0.63, so any
@@ -272,3 +268,78 @@ class ThresholdTest(unittest.TestCase):
         wide = audit_residuals([0.4] * 6)          # chi2/dof = 0.16
         self.assertTrue(wide.is_honest_at(3.0))    # inside 3 * 0.577
         self.assertFalse(wide.is_honest_at(1.0))
+
+
+class SharedShotsTest(unittest.TestCase):
+    """Residuals read off the same shots are not separate evidence."""
+
+    @classmethod
+    def setUpClass(cls):
+        run = load()["full_run"]
+        cls.z, cls.circuits = {}, {}
+        for r in run["residuals"]:
+            cls.z.setdefault(r["group"], []).append(r["z"])
+            cls.circuits.setdefault(r["group"], []).append(r["slot"])
+        cls.grouped = audit_groups(cls.z, run["fitted_parameters"],
+                                   clusters_by_group=cls.circuits)
+
+    def test_the_46_sigma_was_an_independence_assumption(self):
+        audit = self.grouped.overall
+        self.assertEqual(audit.clusters, 84)
+        self.assertAlmostEqual(audit.chi2_per_dof, 5.9286, places=4)
+        self.assertAlmostEqual(audit.significance_sigma, 7.0, delta=0.6)
+        low, high = audit.chi2_interval
+        self.assertAlmostEqual(low, 4.7, delta=0.3)
+        self.assertAlmostEqual(high, 7.4, delta=0.3)
+        self.assertFalse(audit.bars_are_honest)  # the verdict survives
+
+    def test_the_largest_group_is_not_established_as_the_worst(self):
+        self.assertEqual(self.grouped.worst, 2)
+        self.assertIs(self.grouped.worst_is_resolved, False)
+        self.assertIn("not establish which group", self.grouped.describe())
+
+    def test_without_clusters_the_assumption_is_said_out_loud(self):
+        audit = audit_residuals(self.z[0])
+        self.assertIn("IF every residual is independent", audit.describe())
+        self.assertIsNone(audit_groups(self.z).worst_is_resolved)
+
+    def test_duplicated_rows_do_not_add_confidence(self):
+        """Copying every residual five times is no new data. The naive
+        significance grows anyway; the clustered one must not."""
+        rng = random.Random(3)
+        z = [rng.gauss(0, 1.3) for _ in range(200)]
+        copied, labels = z * 5, list(range(200)) * 5
+        self.assertGreater(audit_residuals(copied).significance_sigma,
+                           1.8 * audit_residuals(z).significance_sigma)
+        one = audit_residuals(z, clusters=range(200))
+        five = audit_residuals(copied, clusters=labels)
+        self.assertAlmostEqual(one.significance_sigma, five.significance_sigma,
+                               places=6)
+
+    def test_honest_correlated_bars_are_rarely_accused(self):
+        """Groups of ten sharing 80% of their variance, bars exactly right."""
+        accused = {"naive": 0, "clustered": 0}
+        for seed in range(40):
+            rng = random.Random(seed)
+            z, labels = [], []
+            for c in range(60):
+                shared = rng.gauss(0, 0.8 ** 0.5)
+                z += [shared + rng.gauss(0, 0.2 ** 0.5) for _ in range(10)]
+                labels += [c] * 10
+            accused["naive"] += not audit_residuals(z).bars_are_honest
+            accused["clustered"] += not audit_residuals(
+                z, clusters=labels).bars_are_honest
+        self.assertGreater(accused["naive"], 6)
+        self.assertLessEqual(accused["clustered"], 2)
+
+    def test_refusals(self):
+        with self.assertRaises(CalibrationError):
+            audit_residuals([1.0] * 20, clusters=[0, 1] * 10)
+        with self.assertRaises(CalibrationError):
+            audit_residuals([1.0] * 20, clusters=range(19))
+        with self.assertRaises(CalibrationError):
+            audit_groups(self.z, clusters_by_group={0: self.circuits[0]})
+
+
+if __name__ == "__main__":
+    unittest.main()
